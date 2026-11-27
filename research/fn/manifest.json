@@ -1,0 +1,72 @@
+{
+  "topic": "febrile neutropenia (FN / neutropenic fever / G-CSF / empiric antibiotics)",
+  "year": "2026",
+  "snapshotDate": "2026-11-27",
+  "tool": "unified-trial-mcp @ /Users/qinxiaoqiang/Downloads/unified_search_trials/dist/src/cli/main.js",
+  "queries": [
+    {
+      "keyword": "febrile neutropenia OR neutropenic fever",
+      "note": "核心联合检索"
+    },
+    {
+      "keyword": "febrile neutropenia",
+      "note": "英文标准名"
+    },
+    {
+      "keyword": "pegfilgrastim febrile neutropenia",
+      "note": "长效G-CSF预防"
+    },
+    {
+      "keyword": "empiric antibiotics febrile neutropenia",
+      "note": "经验性抗感染"
+    },
+    {
+      "keyword": "发热性中性粒细胞减少",
+      "note": "中文标准名"
+    }
+  ],
+  "perSourceLimit": 25,
+  "recordCount": 72,
+  "relevantCount": 28,
+  "dbCount": 72,
+  "sourceStatusRows": 35,
+  "channels": [
+    {
+      "sourceId": "chinadrugtrials",
+      "state": "NEEDS_SETUP"
+    },
+    {
+      "sourceId": "xyb_chinadrugtrials_archive",
+      "state": "NEEDS_SETUP"
+    },
+    {
+      "sourceId": "chictr_online",
+      "state": "FAILED"
+    },
+    {
+      "sourceId": "chictr_pancreatic_archive",
+      "state": "NEEDS_SETUP"
+    },
+    {
+      "sourceId": "ctv",
+      "state": "SUCCESS"
+    },
+    {
+      "sourceId": "ictrp",
+      "state": "NEEDS_SETUP"
+    }
+  ],
+  "honesty": {
+    "offlineCorpora": "仅记录真实 MCP 在线通道终态，FAILED/TIMEOUT 不计入已查过",
+    "statusWording": "登记 ≠ 有效 ≠ 安全 ≠ 可入组；状态一律\"登记状态，未核实\"",
+    "mergeRule": "仅同一登记号（NCT/ChiCTR/CDE 等）合并，其余并排保留来源"
+  },
+  "files": {
+    "trials-2026.jsonl": {
+      "sha256": "8e3f763a6074141129e257612ab65baf784787e610c0214d76d5d15655b77b81"
+    },
+    "fn_trials_2026.sqlite": {
+      "sha256": "bb9333c015febff9e68123192a72bec6cf4360e84c30f22b0b14198b343ba3a0"
+    }
+  }
+}

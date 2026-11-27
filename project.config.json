@@ -1,0 +1,18 @@
+{
+  "packageName": "@xyb-community/fn-workbench",
+  "title": "小粒护宝工作台 · 发热性中性粒细胞减少",
+  "repository": "https://github.com/xyb-openharness-dsh-plugins/fn-workbench",
+  "description": "发热性中性粒细胞减少（FN · CX-006）患者与照护者工作台：急诊1小时抗菌药物窗与禁肛温红线、体温/ANC/PCT趋势、G-CSF与抗感染治疗泳道及临床研究匹配",
+  "slug": "fn",
+  "targetUsers": "接受肿瘤化疗或血液病治疗出现粒缺伴发热（FN）的患者及照护者",
+  "scenario": "发热阈值与ANC核对、急诊首剂抗菌药物1小时黄金窗记录、G-CSF二级预防与感染指标随访、临床研究线索核对",
+  "completion": "M0-M7 全周期可安装交付并跑通数据目录、临床研究、档案新建与 MinerU 解析闭环",
+  "coreFlow": [
+    "体温ANC与MASCC要素建档",
+    "1小时抗菌窗与禁肛温红线监测",
+    "G-CSF与抗感染阶梯随访",
+    "临床研究匹配与急诊沟通清单"
+  ],
+  "layoutMode": "business-first",
+  "businessWidth": 0.65
+}
