@@ -762,14 +762,22 @@ pre.export-box {
 .er-cap-check input { width: auto; min-width: 0; margin-top: 3px; }
 
 .score-unified-box { border: 1px solid var(--line-strong); border-radius: 14px; padding: 16px; background: var(--paper); margin-bottom: 14px; }
-.score-mode-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.score-mode-tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
 .score-mode-btn { min-height: 34px; padding: 5px 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
 .score-mode-btn.active { background: var(--action); border-color: var(--action); color: #fff; }
+.score-live-badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 3px 10px; font-size: 11.5px; font-weight: 700; background: var(--accent-soft); color: var(--accent-deep); }
+.score-live-badge.is-unsaved { background: var(--warn-bg); color: var(--warn); }
 .score-voice-box { display: grid; gap: 8px; margin-bottom: 12px; }
 .score-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
 .score-cards-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .score-result-card { border: 1px solid var(--line-strong); border-radius: 14px; padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
 .score-big-num { font-size: 26px; font-weight: 700; color: var(--accent-deep); font-variant-numeric: tabular-nums; }
+.score-vars { display: grid; gap: 4px; margin-top: 4px; }
+.score-var { display: flex; justify-content: space-between; gap: 10px; font-size: 11.8px; border-bottom: 1px dashed var(--line); padding: 4px 0; }
+.score-var:last-child { border-bottom: 0; }
+.score-var span { color: var(--muted); }
+.score-var b { font-weight: 600; color: var(--ink-2); }
+.score-var.missing b { color: var(--amber); }
 
 .er-modal-mask { position: fixed; inset: 0; z-index: 85; background: rgba(24, 36, 54, .48); backdrop-filter: blur(2px); display: grid; place-items: center; padding: 16px; }
 .er-modal { width: min(780px, 100%); max-height: 90vh; overflow: auto; background: var(--surface); border: 2px solid var(--danger); border-radius: 18px; box-shadow: 0 24px 70px rgba(24, 36, 54, .32); }

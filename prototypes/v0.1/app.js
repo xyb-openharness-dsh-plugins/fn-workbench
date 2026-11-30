@@ -46,6 +46,7 @@
     hospGroupFilter: 'all',
     scoreMode: 'manual',
     scoreDraft: null,
+    voiceText: '',
     erModalOpen: false,
     dragErHospId: null,
     trialPrefs: { type: 'all', region: 'all', phase: 'all', keyword: '' },
@@ -177,45 +178,63 @@
     return out
   }
 
-  function computeFnScores(inp) {
-    var ecog = Number(inp.ecog) || 0
-    var sbp = Number(inp.sbpMmhg) || 0
-    var age = Number(inp.ageYears) || 0
-    var temp = Number(inp.bodyTempC) || 0
-    var anc = Number(inp.anc)
-    var pct = Number(inp.pct)
+  function numOrNull(v) {
+    if (v === '' || v == null) return null
+    var n = Number(v)
+    return isFinite(n) ? n : null
+  }
 
-    var ptsBurden = ecog <= 1 ? 5 : (ecog === 2 ? 3 : 0)
-    var ptsNoHypo = sbp >= 90 ? 5 : 0
+  function computeFnScores(inp) {
+    var ecog = numOrNull(inp.ecog)
+    var sbp = numOrNull(inp.sbpMmhg)
+    var age = numOrNull(inp.ageYears)
+    var temp = numOrNull(inp.bodyTempC)
+    var anc = numOrNull(inp.anc)
+    var wbc = numOrNull(inp.wbc)
+    var pct = numOrNull(inp.pct)
+
+    var ecogVal = ecog != null ? ecog : 0
+    var sbpVal = sbp != null ? sbp : 0
+    var ageVal = age != null ? age : 0
+    var tempVal = temp != null ? temp : 0
+
+    var ptsBurden = ecogVal <= 1 ? 5 : (ecogVal === 2 ? 3 : 0)
+    var ptsNoHypo = sbpVal >= 90 ? 5 : 0
     var ptsNoCopd = inp.copdFlag ? 0 : 4
     var ptsTumor = inp.solidTumorFlag ? 4 : 0
     var ptsNoDehyd = inp.dehydrationFlag ? 0 : 3
     var ptsOutpt = inp.outpatientFlag ? 3 : 0
-    var ptsAge = age > 0 && age < 60 ? 2 : 0
+    var ptsAge = ageVal > 0 && ageVal < 60 ? 2 : 0
     var masccTotal = ptsBurden + ptsNoHypo + ptsNoCopd + ptsTumor + ptsNoDehyd + ptsOutpt + ptsAge
     var masccDetail = '负荷 +' + ptsBurden + ' · 无低血压 +' + ptsNoHypo + ' · 无COPD +' + ptsNoCopd + ' · 实体瘤 +' + ptsTumor + ' · 无脱水 +' + ptsNoDehyd + ' · 门诊 +' + ptsOutpt + ' · <60岁 +' + ptsAge
 
-    var cisneEcog = ecog >= 2 ? 2 : 0
+    var cisneEcog = ecogVal >= 2 ? 2 : 0
     var cisneCopd = inp.copdFlag ? 1 : 0
-    var cisneAnc = isFinite(anc) && anc < 0.1 ? 1 : 0
-    var cisneTemp = temp >= 38.3 ? 1 : 0
+    var cisneAnc = anc != null && anc < 0.1 ? 1 : 0
+    var cisneTemp = tempVal >= 38.3 ? 1 : 0
     var cisneTotal = cisneEcog + cisneCopd + cisneAnc + cisneTemp
     var cisneDetail = 'ECOG≥2 (+' + cisneEcog + ') · COPD (+' + cisneCopd + ') · ANC<0.1 (+' + cisneAnc + ') · 体温≥38.3°C (+' + cisneTemp + ')'
 
     var thresholdHits = []
-    if (temp >= 38.3) thresholdHits.push('单次体温 ≥38.3°C')
-    else if (temp >= 38.0) thresholdHits.push('监测体温 ≥38.0°C')
-    if (isFinite(anc) && anc < 0.1) thresholdHits.push('ANC <0.1×10⁹/L（极重度粒缺）')
-    else if (isFinite(anc) && anc < 0.5) thresholdHits.push('ANC <0.5×10⁹/L（粒缺阈值）')
-    if (isFinite(pct) && pct >= 0.5) thresholdHits.push('PCT ≥0.5 ng/mL')
-    if (sbp > 0 && sbp < 90) thresholdHits.push('SBP <90 mmHg')
+    if (tempVal >= 38.3) thresholdHits.push('单次体温 ≥38.3°C')
+    else if (tempVal >= 38.0) thresholdHits.push('监测体温 ≥38.0°C')
+    if (anc != null && anc < 0.1) thresholdHits.push('ANC <0.1×10⁹/L（极重度粒缺）')
+    else if (anc != null && anc < 0.5) thresholdHits.push('ANC <0.5×10⁹/L（粒缺阈值）')
+    if (pct != null && pct >= 0.5) thresholdHits.push('PCT ≥0.5 ng/mL')
+    if (sbpVal > 0 && sbpVal < 90) thresholdHits.push('SBP <90 mmHg')
 
     return {
       masccTotal: masccTotal,
       masccDetail: masccDetail,
       cisneTotal: cisneTotal,
       cisneDetail: cisneDetail,
-      thresholdHits: thresholdHits
+      thresholdHits: thresholdHits,
+      parts: {
+        ecog: ecog, sbp: sbp, age: age, temp: temp, anc: anc, wbc: wbc, pct: pct,
+        ptsBurden: ptsBurden, ptsNoHypo: ptsNoHypo, ptsNoCopd: ptsNoCopd, ptsTumor: ptsTumor,
+        ptsNoDehyd: ptsNoDehyd, ptsOutpt: ptsOutpt, ptsAge: ptsAge,
+        cisneEcog: cisneEcog, cisneCopd: cisneCopd, cisneAnc: cisneAnc, cisneTemp: cisneTemp
+      }
     }
   }
   function defOf(key) {
@@ -802,64 +821,131 @@
     '</section>'
   }
 
+  function renderScoreVarRows(vars) {
+    return '<div class="score-vars">' + vars.map(function (v) {
+      var missingOne = v[1] == null
+      return '<div class="score-var' + (missingOne ? ' missing' : '') + '"><span>' + esc(v[0]) + '</span><b>' + (missingOne ? '待补' : esc(v[1])) + '</b></div>'
+    }).join('') + '</div>'
+  }
+
+  function renderScoreLiveArea(draft) {
+    var sc = computeFnScores(draft)
+    var p = sc.parts
+    var masccVars = [
+      ['疾病负荷（ECOG）', p.ecog == null ? null : 'ECOG ' + p.ecog + ' (+' + p.ptsBurden + ')'],
+      ['无低血压（SBP≥90）', p.sbp == null ? null : p.sbp + ' mmHg (+' + p.ptsNoHypo + ')'],
+      ['无慢阻肺（COPD）', draft.copdFlag ? '有 COPD (+0)' : '无 COPD (+4)'],
+      ['实体瘤 / 无真菌史', draft.solidTumorFlag ? '实体瘤/无真菌 (+4)' : '血液瘤/既往真菌 (+0)'],
+      ['无脱水需补液', draft.dehydrationFlag ? '有脱水 (+0)' : '无脱水 (+3)'],
+      ['起病场所', draft.outpatientFlag ? '门诊/居家 (+3)' : '住院期间 (+0)'],
+      ['年龄 < 60 岁', p.age == null ? null : p.age + ' 岁 (+' + p.ptsAge + ')']
+    ]
+    var cisneVars = [
+      ['ECOG 体能 ≥ 2', p.ecog == null ? null : 'ECOG ' + p.ecog + ' (+' + p.cisneEcog + ')'],
+      ['合并 COPD', draft.copdFlag ? '有 COPD (+1)' : '无 COPD (+0)'],
+      ['极重度粒缺（ANC<0.1）', p.anc == null ? null : p.anc + '×10⁹/L (+' + p.cisneAnc + ')'],
+      ['高热（体温≥38.3°C）', p.temp == null ? null : p.temp + '°C (+' + p.cisneTemp + ')']
+    ]
+    var ctcaeVars = [
+      ['体温（非肛温）', p.temp == null ? null : p.temp + '°C' + (p.temp >= 38.3 ? '（≥38.3 急诊阈值）' : (p.temp >= 38.0 ? '（≥38.0 警惕）' : '（未达发热阈值）'))],
+      ['中性粒细胞 ANC', p.anc == null ? null : p.anc + '×10⁹/L' + (p.anc < 0.1 ? '（G4 <0.1）' : (p.anc < 0.5 ? '（G4 <0.5）' : (p.anc < 1.0 ? '（G3 <1.0）' : '（≥1.0）')))],
+      ['白细胞 WBC', p.wbc == null ? null : p.wbc + '×10⁹/L' + (p.wbc < 1.0 ? '（G4 <1.0）' : (p.wbc < 2.0 ? '（G3 <2.0）' : '（≥2.0）'))],
+      ['降钙素原 PCT', p.pct == null ? null : p.pct + ' ng/mL' + (p.pct >= 0.5 ? '（≥0.5 升高）' : '（<0.5）')],
+      ['收缩压 SBP', p.sbp == null ? null : p.sbp + ' mmHg' + (p.sbp < 90 ? '（<90 低血压）' : '（≥90）')]
+    ]
+
+    var cardsHtml = '<div class="score-cards-grid">' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>MASCC 粒缺发热风险指数</strong><span class="tag ' + (sc.masccTotal >= 21 ? 'ok' : 'warn') + '">' + sc.masccTotal + ' 分</span></div>' +
+        '<div class="score-big-num">' + sc.masccTotal + ' <small>/ 26 分</small></div>' +
+        renderScoreVarRows(masccVars) +
+        '<small>仅作客观要素算术对照，临床处理归急诊/主诊医生</small>' +
+      '</div>' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>CISNE 临床稳定粒缺发热指数</strong><span class="tag ' + (sc.cisneTotal >= 3 ? 'danger' : (sc.cisneTotal >= 1 ? 'warn' : 'ok')) + '">' + sc.cisneTotal + ' 分</span></div>' +
+        '<div class="score-big-num">' + sc.cisneTotal + ' <small>分</small></div>' +
+        renderScoreVarRows(cisneVars) +
+        '<small>客观体能、慢阻肺、极重度粒缺与高热要素算术汇总</small>' +
+      '</div>' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>CTCAE 粒缺与发热阈值对照</strong><span class="tag ' + (sc.thresholdHits.length ? 'danger' : 'ok') + '">' + (sc.thresholdHits.length ? '命中 ' + sc.thresholdHits.length + ' 项' : '当前平稳') + '</span></div>' +
+        '<div class="score-big-num">' + sc.thresholdHits.length + ' <small>项阈值</small></div>' +
+        renderScoreVarRows(ctcaeVars) +
+        '<small>单次 ≥38.3°C 或持续 ≥38.0°C ≥1h 且 ANC &lt;0.5 需立即急诊</small>' +
+      '</div>' +
+    '</div>'
+
+    var sharedRows = [
+      ['体温 (℃ · 非肛温)', '—', '≥38.3°C (+1)', '≥38.3°C 急诊 / ≥38.0°C 持续', p.temp != null ? p.temp + '°C' : '未登记'],
+      ['中性粒细胞 ANC', '—', '<0.1×10⁹/L (+1)', 'G4 <0.5 / G3 <1.0×10⁹/L', p.anc != null ? p.anc + '×10⁹/L' : '未登记'],
+      ['白细胞 WBC / PCT', '—', '—', 'WBC G4 <1.0 / PCT ≥0.5', (p.wbc != null ? p.wbc + '×10⁹/L' : '—') + ' / ' + (p.pct != null ? p.pct + ' ng/mL' : '—')],
+      ['收缩压 SBP', '≥90 mmHg (+5)', '—', '<90 mmHg 低血压警示', p.sbp != null ? p.sbp + ' mmHg' : '未登记'],
+      ['ECOG 体能', '≤1 (+5) / 2 (+3)', '≥2 (+2)', '—', p.ecog != null ? 'ECOG ' + p.ecog : '未登记'],
+      ['合并 COPD', '无 COPD (+4)', '有 COPD (+1)', '—', draft.copdFlag ? '有 COPD' : '无 COPD'],
+      ['年龄 / 瘤种 / 脱水 / 场所', '<60 (+2) · 实体瘤 (+4) · 无脱水 (+3) · 门诊 (+3)', '—', '—', (p.age != null ? p.age + '岁' : '—') + ' · ' + (draft.solidTumorFlag ? '实体瘤' : '血液瘤') + ' · ' + (draft.dehydrationFlag ? '有脱水' : '无脱水') + ' · ' + (draft.outpatientFlag ? '门诊' : '住院')]
+    ]
+
+    var tableHtml = '<div style="margin-top:16px">' +
+      '<div class="card-head" style="margin-bottom:8px"><div><h3>三套评分共享变量实时对照表</h3><p>同一份记录同步驱动 MASCC · CISNE · CTCAE 粒缺与发热阈值。</p></div></div>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr><th>变量</th><th>MASCC</th><th>CISNE</th><th>CTCAE</th><th>当前输入值</th></tr></thead><tbody>' +
+      sharedRows.map(function (r) {
+        return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td><td>' + esc(r[3]) + '</td><td>' + esc(r[4]) + '</td></tr>'
+      }).join('') +
+      '</tbody></table></div>' +
+      '<p class="muted" style="margin-top:8px;font-size:12px;">「未登记」不是「正常」；本台不会把没记录的字段当作达标或 0 分。</p>' +
+    '</div>'
+
+    return cardsHtml + tableHtml
+  }
+
   function renderScoresUnified(prof) {
     var draft = state.scoreDraft || defaultScoreInputs(prof)
-    var sc = computeFnScores(draft)
+    var isUnsaved = !!state.scoreDraft
     var modeTabs = '<div class="score-mode-tabs">' +
       '<button type="button" class="score-mode-btn' + (state.scoreMode === 'manual' ? ' active' : '') + '" data-action="set-score-mode" data-mode="manual">⌨️ 手工快速输入（实时算分）</button>' +
       '<button type="button" class="score-mode-btn' + (state.scoreMode === 'voice' ? ' active' : '') + '" data-action="set-score-mode" data-mode="voice">🎙️ 语音/一句话急诊后录入</button>' +
+      '<span id="score-live-badge" class="score-live-badge' + (isUnsaved ? ' is-unsaved' : '') + '">' + (isUnsaved ? '⚡ 实时试算中（未保存）' : '✓ 已同步本机档案/SQLite') + '</span>' +
     '</div>'
 
     var voiceHtml = state.scoreMode === 'voice' ? (
       '<div class="score-voice-box">' +
-        '<textarea id="unified-voice-input" rows="3" placeholder="直接说或粘贴急诊化验/体征，例如：今天体温 38.6 度，ANC 0.21，WBC 0.65，PCT 1.38，收缩压 114，ECOG 1，年龄 48 岁，实体瘤门诊起病，无COPD无脱水"></textarea>' +
-        '<div class="toolbar"><button type="button" class="btn-ghost" data-action="parse-voice-score">🎙️ 识别语音文本填入下方指标</button><small>识别后可核对下方数值，再点「保存并评分」写入 SQLite</small></div>' +
+        '<textarea id="unified-voice-input" rows="3" placeholder="直接说或粘贴急诊化验/体征，例如：今天体温 38.6 度，ANC 0.21，WBC 0.65，PCT 1.38，收缩压 114，ECOG 1，年龄 48 岁，实体瘤门诊起病，无COPD无脱水">' + esc(state.voiceText || '') + '</textarea>' +
+        '<div class="toolbar">' +
+          '<button type="button" class="btn-primary" data-action="save-voice-score">保存并评分</button>' +
+          '<button type="button" class="btn-ghost" data-action="fill-voice-sample">填入急诊口述示例</button>' +
+          '<button type="button" class="btn-ghost" data-action="parse-voice-score">🎙️ 识别填入下方核对</button>' +
+          '<small>支持「保存并评分」直接解析写入本机 SQLite，或先识别填入下方核对</small>' +
+        '</div>' +
       '</div>'
     ) : ''
 
+    var numAttr = function (v) { return v == null ? '' : esc(v) }
     var formHtml = '<form id="unified-score-form">' +
       '<div class="score-form-grid">' +
         '<label class="fld"><span>日期</span><input name="date" type="date" value="' + esc(draft.date || '') + '"></label>' +
-        '<label class="fld"><span>体温 (℃ · 非肛温)</span><input name="bodyTempC" type="number" step="0.1" value="' + esc(draft.bodyTempC) + '"></label>' +
-        '<label class="fld"><span>中性粒细胞 ANC (×10⁹/L)</span><input name="anc" type="number" step="0.01" value="' + esc(draft.anc) + '"></label>' +
-        '<label class="fld"><span>白细胞 WBC (×10⁹/L)</span><input name="wbc" type="number" step="0.01" value="' + esc(draft.wbc) + '"></label>' +
-        '<label class="fld"><span>降钙素原 PCT (ng/mL)</span><input name="pct" type="number" step="0.01" value="' + esc(draft.pct) + '"></label>' +
-        '<label class="fld"><span>收缩压 SBP (mmHg)</span><input name="sbpMmhg" type="number" step="1" value="' + esc(draft.sbpMmhg) + '"></label>' +
-        '<label class="fld"><span>ECOG 体能 (0-4)</span><input name="ecog" type="number" min="0" max="4" step="1" value="' + esc(draft.ecog) + '"></label>' +
-        '<label class="fld"><span>年龄 (岁)</span><input name="ageYears" type="number" min="0" max="110" step="1" value="' + esc(draft.ageYears) + '"></label>' +
+        '<label class="fld"><span>体温 (℃ · 非肛温)</span><input name="bodyTempC" type="number" step="0.1" value="' + numAttr(draft.bodyTempC) + '"></label>' +
+        '<label class="fld"><span>中性粒细胞 ANC (×10⁹/L)</span><input name="anc" type="number" step="0.01" value="' + numAttr(draft.anc) + '"></label>' +
+        '<label class="fld"><span>白细胞 WBC (×10⁹/L)</span><input name="wbc" type="number" step="0.01" value="' + numAttr(draft.wbc) + '"></label>' +
+        '<label class="fld"><span>降钙素原 PCT (ng/mL)</span><input name="pct" type="number" step="0.01" value="' + numAttr(draft.pct) + '"></label>' +
+        '<label class="fld"><span>收缩压 SBP (mmHg)</span><input name="sbpMmhg" type="number" step="1" value="' + numAttr(draft.sbpMmhg) + '"></label>' +
+        '<label class="fld"><span>ECOG 体能 (0-4)</span><input name="ecog" type="number" min="0" max="4" step="1" value="' + numAttr(draft.ecog) + '"></label>' +
+        '<label class="fld"><span>年龄 (岁)</span><input name="ageYears" type="number" min="0" max="110" step="1" value="' + numAttr(draft.ageYears) + '"></label>' +
         '<label class="fld"><span>实体瘤/无既往真菌</span><select name="solidTumorFlag"><option value="1"' + (draft.solidTumorFlag ? ' selected' : '') + '>是（实体瘤/无真菌史）</option><option value="0"' + (!draft.solidTumorFlag ? ' selected' : '') + '>否（血液瘤/既往真菌）</option></select></label>' +
         '<label class="fld"><span>合并 COPD</span><select name="copdFlag"><option value="0"' + (!draft.copdFlag ? ' selected' : '') + '>无 COPD</option><option value="1"' + (draft.copdFlag ? ' selected' : '') + '>有 COPD</option></select></label>' +
         '<label class="fld"><span>明显脱水需补液</span><select name="dehydrationFlag"><option value="0"' + (!draft.dehydrationFlag ? ' selected' : '') + '>无脱水</option><option value="1"' + (draft.dehydrationFlag ? ' selected' : '') + '>有脱水需补液</option></select></label>' +
         '<label class="fld"><span>起病场所</span><select name="outpatientFlag"><option value="1"' + (draft.outpatientFlag ? ' selected' : '') + '>门诊/居家起病</option><option value="0"' + (!draft.outpatientFlag ? ' selected' : '') + '>住院期间起病</option></select></label>' +
       '</div>' +
-      '<div class="toolbar"><button type="button" class="btn-primary" data-action="save-unified-score">保存并评分</button><small>同源数据一次写入 SQLite，同时刷新下方 3 套算术对照与看板 3D 指标卡</small></div>' +
+      '<div class="toolbar">' +
+        '<button type="button" class="btn-primary" data-action="save-unified-score">保存并评分</button>' +
+        '<button type="button" class="btn-ghost" data-action="reset-unified-score">恢复档案已存值</button>' +
+        '<small>修改上方任意字段，下方三套评分即时重算；点击保存后写入 SQLite</small>' +
+      '</div>' +
     '</form>'
 
-    var cardsHtml = '<div class="score-cards-grid">' +
-      '<div class="score-result-card">' +
-        '<div class="fc-head"><strong>MASCC 积分对照</strong><span class="tag ' + (sc.masccTotal >= 21 ? 'ok' : 'warn') + '">' + sc.masccTotal + ' 分</span></div>' +
-        '<div class="score-big-num">' + sc.masccTotal + ' <small>/ 26 分</small></div>' +
-        '<small>构成：' + esc(sc.masccDetail) + '</small>' +
-        '<small>仅作客观要素算术对照，临床处理归急诊/主诊医生</small>' +
-      '</div>' +
-      '<div class="score-result-card">' +
-        '<div class="fc-head"><strong>CISNE 积分对照</strong><span class="tag ' + (sc.cisneTotal >= 3 ? 'danger' : (sc.cisneTotal >= 1 ? 'warn' : 'ok')) + '">' + sc.cisneTotal + ' 分</span></div>' +
-        '<div class="score-big-num">' + sc.cisneTotal + ' <small>分</small></div>' +
-        '<small>构成：' + esc(sc.cisneDetail) + '</small>' +
-        '<small>客观体能、慢阻肺、极重度粒缺与高热要素算术汇总</small>' +
-      '</div>' +
-      '<div class="score-result-card">' +
-        '<div class="fc-head"><strong>ANC/体温阈值要素对照</strong><span class="tag ' + (sc.thresholdHits.length ? 'danger' : 'ok') + '">' + (sc.thresholdHits.length ? '命中 ' + sc.thresholdHits.length + ' 项' : '当前平稳') + '</span></div>' +
-        '<div class="score-big-num">' + sc.thresholdHits.length + ' <small>项阈值</small></div>' +
-        '<small>命中：' + esc(sc.thresholdHits.join('、') || '无急诊阈值命中') + '</small>' +
-        '<small>单次 ≥38.3°C 或持续 ≥38.0°C ≥1h 且 ANC &lt;0.5 需立即急诊</small>' +
-      '</div>' +
-    '</div>'
-
     return '<section class="card">' +
-      '<div class="card-head"><div><h2>同源多评分统一工作台（MASCC + CISNE + ANC/体温阈值要素）</h2><p>急诊前后通过语音或手工快速录入同一组体温、血象与体征，点击「保存并评分」写入本机 SQLite 并同步更新 3 套算术对照与指标卡</p></div></div>' +
+      '<div class="card-head"><div><h2>同源多评分统一工作台（MASCC + CISNE + CTCAE 粒缺与发热阈值）</h2><p>急诊前后通过语音或手工快速录入同一组体温、血象与体征，点击「保存并评分」写入本机 SQLite 并同步更新 3 套算术对照与指标卡</p></div></div>' +
       '<div class="score-unified-box">' + modeTabs + voiceHtml + formHtml + '</div>' +
-      cardsHtml +
+      '<div id="score-live-area">' + renderScoreLiveArea(draft) + '</div>' +
     '</section>'
   }
 
@@ -1187,6 +1273,57 @@
     }
   }
 
+  function readUnifiedScoreForm(formEl, base) {
+    var fd = new FormData(formEl)
+    var cur = Object.assign({}, base || {})
+    cur.date = fd.get('date') || cur.date
+    cur.bodyTempC = numOrNull(fd.get('bodyTempC'))
+    cur.anc = numOrNull(fd.get('anc'))
+    cur.wbc = numOrNull(fd.get('wbc'))
+    cur.pct = numOrNull(fd.get('pct'))
+    cur.sbpMmhg = numOrNull(fd.get('sbpMmhg'))
+    cur.ecog = numOrNull(fd.get('ecog'))
+    cur.ageYears = numOrNull(fd.get('ageYears'))
+    cur.solidTumorFlag = fd.get('solidTumorFlag') === '1'
+    cur.copdFlag = fd.get('copdFlag') === '1'
+    cur.dehydrationFlag = fd.get('dehydrationFlag') === '1'
+    cur.outpatientFlag = fd.get('outpatientFlag') === '1'
+    return cur
+  }
+
+  function saveUnifiedScoreInputs(prof, inp, today) {
+    inp.date = inp.date || today
+    prof.scoreInputs = inp
+    state.scoreDraft = null
+    var labsToSave = [
+      { metricKey: 'TEMP_C', value: inp.bodyTempC, unit: '°C' },
+      { metricKey: 'ANC', value: inp.anc, unit: '×10⁹/L' },
+      { metricKey: 'WBC', value: inp.wbc, unit: '×10⁹/L' },
+      { metricKey: 'PCT', value: inp.pct, unit: 'ng/mL' }
+    ]
+    labsToSave.forEach(function (item) {
+      if (item.value == null || !isFinite(item.value)) return
+      prof.labs = (prof.labs || []).concat([{ metricKey: item.metricKey, date: inp.date, value: item.value, unit: item.unit, carePhase: '急诊/快速评分录入', method: inp.sourceMode === 'voice' ? '语音/一句话录入' : '手工快速录入', org: '患者自录' }])
+    })
+    persistRecord('unified_score', { inputs: inp, labsToSave: labsToSave }, function () {})
+    showToast('已保存并评分：MASCC / CISNE / CTCAE 阈值已同步更新')
+  }
+
+  function syncUnifiedScoreDraftFromForm() {
+    var formEl = $('#unified-score-form')
+    if (!formEl) return
+    var cur = readUnifiedScoreForm(formEl, state.scoreDraft || defaultScoreInputs(currentProfile()))
+    cur.sourceMode = state.scoreMode
+    state.scoreDraft = cur
+    var area = $('#score-live-area')
+    if (area) area.innerHTML = renderScoreLiveArea(cur)
+    var badge = $('#score-live-badge')
+    if (badge) {
+      badge.className = 'score-live-badge is-unsaved'
+      badge.textContent = '⚡ 实时试算中（未保存）'
+    }
+  }
+
   function handleAction(act, el) {
     var prof = currentProfile()
     var today = data().TODAY || '2026-11-27'
@@ -1268,47 +1405,41 @@
       render()
       return
     }
+    if (act === 'fill-voice-sample') {
+      state.voiceText = '今天体温 38.6 度，ANC 0.21，WBC 0.65，PCT 1.38，收缩压 114，ECOG 1，年龄 48 岁，实体瘤门诊起病，无COPD无脱水'
+      if ($('#unified-voice-input')) $('#unified-voice-input').value = state.voiceText
+      showToast('已填入急诊口述示例')
+      return
+    }
     if (act === 'parse-voice-score') {
-      var vtxt = ($('#unified-voice-input') && $('#unified-voice-input').value) || ''
+      var vtxt = ($('#unified-voice-input') && $('#unified-voice-input').value) || state.voiceText || ''
       if (!vtxt.trim()) { showToast('请先输入或粘贴语音识别文本'); return }
+      state.voiceText = vtxt
       state.scoreDraft = parseVoiceToScoreInputs(vtxt, state.scoreDraft || defaultScoreInputs(prof))
       render()
       showToast('已识别语音指标并填入下方表单，请点击「保存并评分」入库')
       return
     }
+    if (act === 'save-voice-score') {
+      var vInput = ($('#unified-voice-input') && $('#unified-voice-input').value) || state.voiceText || ''
+      if (!vInput.trim()) { showToast('请先输入或粘贴语音识别文本'); return }
+      state.voiceText = vInput
+      var parsedInp = parseVoiceToScoreInputs(vInput, state.scoreDraft || defaultScoreInputs(prof))
+      saveUnifiedScoreInputs(prof, parsedInp, today)
+      return
+    }
     if (act === 'save-unified-score') {
       var formEl = $('#unified-score-form')
       if (!formEl) return
-      var fd = new FormData(formEl)
-      var inp = {
-        date: fd.get('date') || today,
-        bodyTempC: Number(fd.get('bodyTempC')),
-        anc: Number(fd.get('anc')),
-        wbc: Number(fd.get('wbc')),
-        pct: Number(fd.get('pct')),
-        sbpMmhg: Number(fd.get('sbpMmhg')),
-        ecog: Number(fd.get('ecog')),
-        ageYears: Number(fd.get('ageYears')),
-        solidTumorFlag: fd.get('solidTumorFlag') === '1',
-        copdFlag: fd.get('copdFlag') === '1',
-        dehydrationFlag: fd.get('dehydrationFlag') === '1',
-        outpatientFlag: fd.get('outpatientFlag') === '1',
-        sourceMode: state.scoreMode
-      }
-      prof.scoreInputs = inp
-      state.scoreDraft = inp
-      var labsToSave = [
-        { metricKey: 'TEMP_C', value: inp.bodyTempC, unit: '°C' },
-        { metricKey: 'ANC', value: inp.anc, unit: '×10⁹/L' },
-        { metricKey: 'WBC', value: inp.wbc, unit: '×10⁹/L' },
-        { metricKey: 'PCT', value: inp.pct, unit: 'ng/mL' }
-      ]
-      labsToSave.forEach(function (item) {
-        if (!isFinite(item.value)) return
-        prof.labs = (prof.labs || []).concat([{ metricKey: item.metricKey, date: inp.date, value: item.value, unit: item.unit, carePhase: '急诊/快速评分录入', method: inp.sourceMode === 'voice' ? '语音/一句话录入' : '手工快速录入', org: '患者自录' }])
-      })
-      persistRecord('unified_score', { inputs: inp, labsToSave: labsToSave }, function () {})
-      showToast('已保存并评分：MASCC / CISNE / ANC阈值已同步更新')
+      var inp = readUnifiedScoreForm(formEl, state.scoreDraft || defaultScoreInputs(prof))
+      inp.sourceMode = state.scoreMode
+      saveUnifiedScoreInputs(prof, inp, today)
+      return
+    }
+    if (act === 'reset-unified-score') {
+      state.scoreDraft = null
+      render()
+      showToast('已恢复为档案已存数据')
       return
     }
     if (act === 'draft-visit') { postDraftToAgent(buildVisitDraft(prof)); return }
@@ -1589,29 +1720,17 @@
         render()
       } else if (t.id === 'trial-type') { state.trialPrefs.type = t.value; render()
       } else if (t.id === 'trial-region') { state.trialPrefs.region = t.value; render()
-      } else if (t.id === 'trial-phase') { state.trialPrefs.phase = t.value; render() }
+      } else if (t.id === 'trial-phase') { state.trialPrefs.phase = t.value; render()
+      } else if (t.closest('#unified-score-form')) {
+        syncUnifiedScoreDraftFromForm()
+      }
     })
 
     document.addEventListener('input', function (ev) {
       if (ev.target.id === 'trial-kw') { state.trialPrefs.keyword = ev.target.value; render() }
+      if (ev.target.id === 'unified-voice-input') { state.voiceText = ev.target.value }
       if (ev.target.closest('#unified-score-form')) {
-        var formEl = $('#unified-score-form')
-        if (!formEl) return
-        var fd = new FormData(formEl)
-        var cur = Object.assign({}, state.scoreDraft || defaultScoreInputs(currentProfile()))
-        cur.date = fd.get('date') || cur.date
-        cur.bodyTempC = Number(fd.get('bodyTempC'))
-        cur.anc = Number(fd.get('anc'))
-        cur.wbc = Number(fd.get('wbc'))
-        cur.pct = Number(fd.get('pct'))
-        cur.sbpMmhg = Number(fd.get('sbpMmhg'))
-        cur.ecog = Number(fd.get('ecog'))
-        cur.ageYears = Number(fd.get('ageYears'))
-        cur.solidTumorFlag = fd.get('solidTumorFlag') === '1'
-        cur.copdFlag = fd.get('copdFlag') === '1'
-        cur.dehydrationFlag = fd.get('dehydrationFlag') === '1'
-        cur.outpatientFlag = fd.get('outpatientFlag') === '1'
-        state.scoreDraft = cur
+        syncUnifiedScoreDraftFromForm()
       }
     })
 
