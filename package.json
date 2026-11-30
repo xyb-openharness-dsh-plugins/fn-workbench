@@ -1,6 +1,6 @@
 {
   "name": "@xyb-community/fn-workbench",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "发热性中性粒细胞减少（FN · CX-006）患者与照护者工作台：急诊1小时抗菌药物窗与禁肛温红线、体温/ANC/PCT趋势、G-CSF与抗感染治疗泳道及临床研究匹配",
   "private": true,
   "type": "module",

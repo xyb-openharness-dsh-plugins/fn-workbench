@@ -15,10 +15,10 @@
     { key: 'dashboard', label: '看板', sub: '急诊红线与状态卡', subs: [{ key: 'overview', label: '全景总览' }, { key: 'alerts', label: '双红线与待问提醒' }] },
     { key: 'metrics', label: '指标', sub: '4大分组与3D翻转卡', subs: [{ key: 'cards', label: '4组指标卡（点击翻转）' }, { key: 'table', label: '全部测量明细' }] },
     { key: 'timeline', label: '一图秀', sub: '体温/ANC/PCT与离散节点', subs: [{ key: 'chart', label: '多指标一图秀' }, { key: 'discrete', label: '离散节点轨（骨痛/黏膜炎）' }] },
-    { key: 'treatment', label: '发作与治疗', sub: '1h抗菌窗 · G-CSF/抗感染', subs: [{ key: 'regimen_plan', label: 'G-CSF与抗感染泳道' }, { key: 'episodes', label: '粒缺发热发作与双红线' }] },
-    { key: 'care', label: '要素与培养', sub: 'MASCC/CISNE · 双套血培养', subs: [{ key: 'scores_verbatim', label: 'MASCC / CISNE 客观要素' }, { key: 'microbiology', label: '双套血培养与药敏照录' }] },
+    { key: 'treatment', label: '发作与治疗', sub: 'FN路径/1h抗菌窗/G-CSF', subs: [{ key: 'modality_cards', label: 'FN 路径与保护管理卡（4卡6维）' }, { key: 'regimen_plan', label: 'G-CSF与抗感染泳道' }, { key: 'episodes', label: '粒缺发热发作与双红线' }] },
+    { key: 'care', label: '要素与评分', sub: '同源评分/MASCC/血培养', subs: [{ key: 'scores_unified', label: '同源多评分（保存并评分）' }, { key: 'scores_verbatim', label: 'MASCC / CISNE 客观要素' }, { key: 'microbiology', label: '双套血培养与药敏照录' }] },
     { key: 'trials', label: '临床试验', sub: 'FN 治疗与升白预防粗筛', subs: [{ key: 'match', label: '试验粗筛对照' }, { key: 'saved', label: '已收藏待问' }] },
-    { key: 'records', label: '资料与报告', sub: '病历/用药/医院/解析', subs: [{ key: 'docs', label: '报告与原件' }, { key: 'meds', label: '在用药物' }, { key: 'hospitals', label: '就诊医院' }, { key: 'import', label: '本机文本抽取' }] },
+    { key: 'records', label: '应急医院与资料', sub: '应急医院/报告/用药/解析', subs: [{ key: 'hospitals', label: '应急医院和医生（TOP 1-3）' }, { key: 'docs', label: '报告与原件' }, { key: 'meds', label: '在用药物' }, { key: 'import', label: '本机文本抽取' }] },
     { key: 'visits', label: '急诊沟通与私密', sub: '问题清单与私密隔离区', subs: [{ key: 'prep', label: '急诊/复诊问题清单' }, { key: 'feelings', label: '私密感受（三出口隔离）' }] }
   ]
 
@@ -29,10 +29,10 @@
       dashboard: 'overview',
       metrics: 'cards',
       timeline: 'chart',
-      treatment: 'regimen_plan',
-      care: 'scores_verbatim',
+      treatment: 'modality_cards',
+      care: 'scores_unified',
       trials: 'match',
-      records: 'docs',
+      records: 'hospitals',
       visits: 'prep'
     },
     sel: ['TEMP_C', 'ANC', 'PCT', 'BONE_PAIN_NRS'],
@@ -42,6 +42,12 @@
     flipped: {},
     themeIdx: 0,
     largeFont: false,
+    selectedModality: 'IV_EMPIRIC',
+    hospGroupFilter: 'all',
+    scoreMode: 'manual',
+    scoreDraft: null,
+    erModalOpen: false,
+    dragErHospId: null,
     trialPrefs: { type: 'all', region: 'all', phase: 'all', keyword: '' },
     trialRecords: null,
     trialSnapshotTotal: 4,
@@ -67,6 +73,151 @@
 
   function metricDefs() { return data().METRIC_DEFS || [] }
   function metricGroups() { return data().METRIC_GROUPS || [] }
+  function pathwayGroups() { return data().FN_PATHWAY_GROUPS || [] }
+  function pathways() { return data().FN_PATHWAYS || [] }
+  function groupInfoOf(key) {
+    var gs = pathwayGroups()
+    for (var i = 0; i < gs.length; i++) if (gs[i].key === key) return gs[i]
+    return { key: key || 'fn_er', label: key || '应急医院组', shortLabel: key || '应急组', gatePrompt: '我已核实该院具备对应粒缺发热救治能力' }
+  }
+
+  function getEmergencyHospitals(prof) {
+    if (Array.isArray(prof.emergencyHospitals) && prof.emergencyHospitals.length) return prof.emergencyHospitals
+    return (prof.hospitals || []).map(function (h, idx) {
+      return {
+        id: 'hosp-legacy-' + idx,
+        rank: idx + 1,
+        modalityGroup: 'fn_er',
+        name: h.name,
+        dept: h.dept || '',
+        doctor: '',
+        phone: h.contact || '',
+        address: '',
+        greenChannel: '',
+        capabilities: [],
+        capabilityVerified: true,
+        note: ''
+      }
+    })
+  }
+
+  function persistEmergencyHospitals(prof, list) {
+    var normalized = list.map(function (item, idx) {
+      item.rank = idx + 1
+      return item
+    })
+    prof.emergencyHospitals = normalized
+    render()
+    if (window.FN_LIVE_API) {
+      fetch((window.FN_API_BASE || '') + '/api/records', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'emergency_hospitals', profileKey: prof.id, payload: { list: normalized } })
+      }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status)
+        showToast('应急医院与排序已保存至本机 SQLite')
+      }).catch(function () { showToast('已在当前页面更新应急医院') })
+    } else {
+      showToast('已更新应急医院排序（演示态）')
+    }
+  }
+
+  function getLatestVal(prof, key) {
+    var rows = labsFor(prof, key, 'all')
+    return rows.length ? Number(rows[rows.length - 1].value) : null
+  }
+
+  function defaultScoreInputs(prof) {
+    var saved = prof.scoreInputs
+    if (saved) return Object.assign({}, saved)
+    var today = data().TODAY || '2026-11-30'
+    var ep = (prof.episodes || [])[0] || {}
+    return {
+      date: today,
+      bodyTempC: getLatestVal(prof, 'TEMP_C') != null ? getLatestVal(prof, 'TEMP_C') : (ep.peakTempC != null ? ep.peakTempC : 36.8),
+      anc: getLatestVal(prof, 'ANC') != null ? getLatestVal(prof, 'ANC') : (ep.ancAtOnset != null ? ep.ancAtOnset : 1.15),
+      wbc: getLatestVal(prof, 'WBC') != null ? getLatestVal(prof, 'WBC') : 2.35,
+      pct: getLatestVal(prof, 'PCT') != null ? getLatestVal(prof, 'PCT') : 0.28,
+      sbpMmhg: 114,
+      ecog: 1,
+      ageYears: prof.ageYears != null ? prof.ageYears : 48,
+      solidTumorFlag: true,
+      copdFlag: false,
+      dehydrationFlag: false,
+      outpatientFlag: true,
+      sourceMode: 'manual'
+    }
+  }
+
+  function parseVoiceToScoreInputs(text, base) {
+    var out = Object.assign({}, base, { sourceMode: 'voice' })
+    var s = String(text || '')
+    var mTemp = s.match(/(?:体温|耳温|腋温|发烧|发热)[^\d]{0,5}(\d{2}(?:\.\d+)?)/)
+    if (mTemp) out.bodyTempC = Number(mTemp[1])
+    var mAnc = s.match(/(?:ANC|中性粒细胞(?:绝对值)?)[^\d]{0,5}(\d+(?:\.\d+)?)/i)
+    if (mAnc) out.anc = Number(mAnc[1])
+    var mWbc = s.match(/(?:WBC|白细胞)[^\d]{0,5}(\d+(?:\.\d+)?)/i)
+    if (mWbc) out.wbc = Number(mWbc[1])
+    var mPct = s.match(/(?:PCT|降钙素原)[^\d]{0,5}(\d+(?:\.\d+)?)/i)
+    if (mPct) out.pct = Number(mPct[1])
+    var mSbp = s.match(/(?:收缩压|高压|血压|SBP)[^\d]{0,5}(\d{2,3})/i)
+    if (mSbp) out.sbpMmhg = Number(mSbp[1])
+    var mEcog = s.match(/(?:ECOG)[^\d]{0,4}([0-4])/i)
+    if (mEcog) out.ecog = Number(mEcog[1])
+    var mAge = s.match(/(?:年龄|岁数)[^\d]{0,4}(\d{1,3})|(\d{2,3})\s*岁/)
+    if (mAge) out.ageYears = Number(mAge[1] || mAge[2])
+    if (/无\s*COPD|无慢阻肺/i.test(s)) out.copdFlag = false
+    else if (/COPD|慢阻肺/i.test(s)) out.copdFlag = true
+    if (/无脱水|进水正常/.test(s)) out.dehydrationFlag = false
+    else if (/脱水|需补液/.test(s)) out.dehydrationFlag = true
+    if (/住院起病|院内发热/.test(s)) out.outpatientFlag = false
+    else if (/门诊|居家/.test(s)) out.outpatientFlag = true
+    if (/血液瘤|淋巴瘤|白血病/.test(s)) out.solidTumorFlag = false
+    else if (/实体瘤|乳腺癌|肺癌|肠癌/.test(s)) out.solidTumorFlag = true
+    return out
+  }
+
+  function computeFnScores(inp) {
+    var ecog = Number(inp.ecog) || 0
+    var sbp = Number(inp.sbpMmhg) || 0
+    var age = Number(inp.ageYears) || 0
+    var temp = Number(inp.bodyTempC) || 0
+    var anc = Number(inp.anc)
+    var pct = Number(inp.pct)
+
+    var ptsBurden = ecog <= 1 ? 5 : (ecog === 2 ? 3 : 0)
+    var ptsNoHypo = sbp >= 90 ? 5 : 0
+    var ptsNoCopd = inp.copdFlag ? 0 : 4
+    var ptsTumor = inp.solidTumorFlag ? 4 : 0
+    var ptsNoDehyd = inp.dehydrationFlag ? 0 : 3
+    var ptsOutpt = inp.outpatientFlag ? 3 : 0
+    var ptsAge = age > 0 && age < 60 ? 2 : 0
+    var masccTotal = ptsBurden + ptsNoHypo + ptsNoCopd + ptsTumor + ptsNoDehyd + ptsOutpt + ptsAge
+    var masccDetail = '负荷 +' + ptsBurden + ' · 无低血压 +' + ptsNoHypo + ' · 无COPD +' + ptsNoCopd + ' · 实体瘤 +' + ptsTumor + ' · 无脱水 +' + ptsNoDehyd + ' · 门诊 +' + ptsOutpt + ' · <60岁 +' + ptsAge
+
+    var cisneEcog = ecog >= 2 ? 2 : 0
+    var cisneCopd = inp.copdFlag ? 1 : 0
+    var cisneAnc = isFinite(anc) && anc < 0.1 ? 1 : 0
+    var cisneTemp = temp >= 38.3 ? 1 : 0
+    var cisneTotal = cisneEcog + cisneCopd + cisneAnc + cisneTemp
+    var cisneDetail = 'ECOG≥2 (+' + cisneEcog + ') · COPD (+' + cisneCopd + ') · ANC<0.1 (+' + cisneAnc + ') · 体温≥38.3°C (+' + cisneTemp + ')'
+
+    var thresholdHits = []
+    if (temp >= 38.3) thresholdHits.push('单次体温 ≥38.3°C')
+    else if (temp >= 38.0) thresholdHits.push('监测体温 ≥38.0°C')
+    if (isFinite(anc) && anc < 0.1) thresholdHits.push('ANC <0.1×10⁹/L（极重度粒缺）')
+    else if (isFinite(anc) && anc < 0.5) thresholdHits.push('ANC <0.5×10⁹/L（粒缺阈值）')
+    if (isFinite(pct) && pct >= 0.5) thresholdHits.push('PCT ≥0.5 ng/mL')
+    if (sbp > 0 && sbp < 90) thresholdHits.push('SBP <90 mmHg')
+
+    return {
+      masccTotal: masccTotal,
+      masccDetail: masccDetail,
+      cisneTotal: cisneTotal,
+      cisneDetail: cisneDetail,
+      thresholdHits: thresholdHits
+    }
+  }
   function defOf(key) {
     var ds = metricDefs()
     for (var i = 0; i < ds.length; i++) if (ds[i].key === key) return ds[i]
@@ -315,8 +466,17 @@
       var d = defOf(k)
       return d ? metricCardHtml(prof, d) : ''
     }).join('')
+    var erHospTop = getEmergencyHospitals(prof)[0]
+    var loopStrip = '<div class="loop-step-bar">' +
+      '<button type="button" class="loop-step-pill active" data-action="go-sub" data-to="treatment" data-sub="modality_cards">① FN 路径与保护管理卡（4卡6维）</button>' +
+      '<button type="button" class="loop-step-pill" data-action="go-sub" data-to="timeline" data-sub="chart">② 体温/ANC 一图秀</button>' +
+      '<button type="button" class="loop-step-pill" data-action="go-sub" data-to="records" data-sub="hospitals">③ 路径关联应急医院（' + esc(erHospTop ? erHospTop.name : '待建') + '）</button>' +
+      '<button type="button" class="loop-step-pill" data-action="open-er-card">④ 🚑 30秒急诊医生接手卡</button>' +
+      '<button type="button" class="loop-step-pill" data-action="go-sub" data-to="care" data-sub="scores_unified">⑤ 同源多评分（保存并评分）</button>' +
+    '</div>'
 
     return '<section class="card hero-card">' +
+      loopStrip +
       '<div class="hero-top">' +
         '<div>' +
           '<div class="hero-kicker">CX-006 发热性中性粒细胞减少（FN）· 1h 抗菌窗与禁肛温红线工作台</div>' +
@@ -550,7 +710,69 @@
     '</section>'
   }
 
+  function renderModalityCardsSection(prof) {
+    var mods = pathways()
+    var activeMod = mods[0]
+    for (var i = 0; i < mods.length; i++) if (mods[i].key === state.selectedModality) activeMod = mods[i]
+    var allHosps = getEmergencyHospitals(prof)
+    var linkedHosps = activeMod ? allHosps.filter(function (h) { return h.modalityGroup === activeMod.resourceGroup }) : []
+
+    var cardsHtml = '<div class="modality-grid">' + mods.map(function (m) {
+      var isAct = activeMod && m.key === activeMod.key
+      var cnt = allHosps.filter(function (h) { return h.modalityGroup === m.resourceGroup }).length
+      return '<button type="button" class="modality-card' + (isAct ? ' active' : '') + '" data-action="select-modality" data-modality="' + esc(m.key) + '">' +
+        '<div class="modality-head"><strong>' + esc(m.title) + '</strong><span class="modality-badge">' + esc(m.badge) + '</span></div>' +
+        '<div class="modality-rows">' +
+          '<div><b>路径与形态：</b>' + esc(m.principleAndForm) + '</div>' +
+          '<div><b>禁忌与红线：</b>' + esc(m.redlineAndContraindications) + '</div>' +
+          '<div><b>风险提醒：</b>' + esc(m.risksAndComplications) + '</div>' +
+          '<div><b>关联医疗资源：</b>已绑定 ' + cnt + ' 家对应医院/团队（点击查看明细 →）</div>' +
+        '</div>' +
+      '</button>'
+    }).join('') + '</div>'
+
+    var detailHtml = activeMod ? (
+      '<div class="modality-detail-box">' +
+        '<div class="card-head">' +
+          '<div><h3>' + esc(activeMod.title) + ' — 适用情景、红线提醒与关联医疗资源</h3><p>以下仅作客观信息整理与患者提醒；具体诊疗路径与处方决策严格由急诊或血液肿瘤主诊医生做出。</p></div>' +
+          '<button type="button" class="btn-primary" data-action="jump-hosp-group" data-group="' + esc(activeMod.resourceGroup) + '">管理该路径关联医院和医生 →</button>' +
+        '</div>' +
+        '<div class="kv-grid">' +
+          '<div class="kv-item"><span>常见讨论情景</span><strong>' + esc(activeMod.whenConsider) + '</strong></div>' +
+          '<div class="kv-item"><span>关键化验与血培养</span><strong>' + esc(activeMod.labsAndCulture) + '</strong></div>' +
+          '<div class="kv-item"><span>监测频率与再次干预</span><strong>' + esc(activeMod.monitoringAndReintervention) + '</strong></div>' +
+        '</div>' +
+        '<h4 class="sub-h3">患者居家与急诊防踩坑提醒</h4>' +
+        '<ul class="list">' + activeMod.patientReminders.map(function (r) { return '<li><div>' + esc(r) + '</div></li>' }).join('') + '</ul>' +
+        '<h4 class="sub-h3">复诊可带去问医生的问题</h4>' +
+        '<ul class="list">' + activeMod.doctorQuestions.map(function (q) { return '<li><div>' + esc(q) + '</div></li>' }).join('') + '</ul>' +
+        '<h4 class="sub-h3">该路径对应的医疗资源（' + esc(groupInfoOf(activeMod.resourceGroup).label) + '）</h4>' +
+        (linkedHosps.length ? ('<ul class="list">' + linkedHosps.map(function (h, idx) {
+          return '<li><div><strong>' + (idx === 0 ? '🏠❤️ ' : '') + esc(h.name) + ' · ' + esc(h.dept) + '</strong><small>医生/团队：' + esc(h.doctor || '值班团队') + ' · 电话：' + esc(h.phone || '—') + ' · 通道：' + esc(h.greenChannel || '—') + '</small></div></li>'
+        }).join('') + '</ul>') : '<p class="muted">该路径暂未绑定医院，请点击右上角按钮添加。</p>') +
+      '</div>'
+    ) : ''
+
+    var tableHtml = '<div class="table-wrap"><table class="compare-table">' +
+      '<thead><tr><th>对比维度</th><th>急诊 &lt;60min 静脉抗假单胞菌广谱抗菌路径</th><th>低危口服/门诊序贯评估路径</th><th>G-CSF / PEG-rhG-CSF 升白预防与恢复路径</th><th>粒缺黏膜与导管保护（严禁肛温/灌肠/指检）</th></tr></thead>' +
+      '<tbody>' +
+        '<tr><td><b>路径原理与用药形态</b></td>' + mods.map(function (m) { return '<td>' + esc(m.principleAndForm) + '</td>' }).join('') + '</tr>' +
+        '<tr><td><b>居家/院前禁忌与红线</b></td>' + mods.map(function (m) { return '<td>' + esc(m.redlineAndContraindications) + '</td>' }).join('') + '</tr>' +
+        '<tr><td><b>关键化验与血培养</b></td>' + mods.map(function (m) { return '<td>' + esc(m.labsAndCulture) + '</td>' }).join('') + '</tr>' +
+        '<tr><td><b>典型风险与并发症</b></td>' + mods.map(function (m) { return '<td>' + esc(m.risksAndComplications) + '</td>' }).join('') + '</tr>' +
+        '<tr><td><b>监测频率与再次干预</b></td>' + mods.map(function (m) { return '<td>' + esc(m.monitoringAndReintervention) + '</td>' }).join('') + '</tr>' +
+        '<tr><td><b>对应医疗资源与科室</b></td>' + mods.map(function (m) { return '<td>' + esc(m.medicalResources) + '</td>' }).join('') + '</tr>' +
+      '</tbody></table></div>'
+
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>FN 路径与保护管理卡及 6 维横向对比</h2><p>点击任意卡片查看红线提醒、待问问题与关联医疗资源；不同路径对应的急诊与专科团队不同，诊疗决策严格由医生做出。</p></div></div>' +
+      cardsHtml + detailHtml +
+      '<h3 class="sub-h3">四路径六维度横向对比一览表</h3>' + tableHtml +
+    '</section>'
+  }
+
   function renderTreatment(prof, sub) {
+    if (sub === 'modality_cards') return renderModalityCardsSection(prof)
     if (sub === 'episodes') {
       var eps = filterPublicRecords(prof.episodes)
       return '<section class="card">' +
@@ -580,7 +802,69 @@
     '</section>'
   }
 
+  function renderScoresUnified(prof) {
+    var draft = state.scoreDraft || defaultScoreInputs(prof)
+    var sc = computeFnScores(draft)
+    var modeTabs = '<div class="score-mode-tabs">' +
+      '<button type="button" class="score-mode-btn' + (state.scoreMode === 'manual' ? ' active' : '') + '" data-action="set-score-mode" data-mode="manual">⌨️ 手工快速输入（实时算分）</button>' +
+      '<button type="button" class="score-mode-btn' + (state.scoreMode === 'voice' ? ' active' : '') + '" data-action="set-score-mode" data-mode="voice">🎙️ 语音/一句话急诊后录入</button>' +
+    '</div>'
+
+    var voiceHtml = state.scoreMode === 'voice' ? (
+      '<div class="score-voice-box">' +
+        '<textarea id="unified-voice-input" rows="3" placeholder="直接说或粘贴急诊化验/体征，例如：今天体温 38.6 度，ANC 0.21，WBC 0.65，PCT 1.38，收缩压 114，ECOG 1，年龄 48 岁，实体瘤门诊起病，无COPD无脱水"></textarea>' +
+        '<div class="toolbar"><button type="button" class="btn-ghost" data-action="parse-voice-score">🎙️ 识别语音文本填入下方指标</button><small>识别后可核对下方数值，再点「保存并评分」写入 SQLite</small></div>' +
+      '</div>'
+    ) : ''
+
+    var formHtml = '<form id="unified-score-form">' +
+      '<div class="score-form-grid">' +
+        '<label class="fld"><span>日期</span><input name="date" type="date" value="' + esc(draft.date || '') + '"></label>' +
+        '<label class="fld"><span>体温 (℃ · 非肛温)</span><input name="bodyTempC" type="number" step="0.1" value="' + esc(draft.bodyTempC) + '"></label>' +
+        '<label class="fld"><span>中性粒细胞 ANC (×10⁹/L)</span><input name="anc" type="number" step="0.01" value="' + esc(draft.anc) + '"></label>' +
+        '<label class="fld"><span>白细胞 WBC (×10⁹/L)</span><input name="wbc" type="number" step="0.01" value="' + esc(draft.wbc) + '"></label>' +
+        '<label class="fld"><span>降钙素原 PCT (ng/mL)</span><input name="pct" type="number" step="0.01" value="' + esc(draft.pct) + '"></label>' +
+        '<label class="fld"><span>收缩压 SBP (mmHg)</span><input name="sbpMmhg" type="number" step="1" value="' + esc(draft.sbpMmhg) + '"></label>' +
+        '<label class="fld"><span>ECOG 体能 (0-4)</span><input name="ecog" type="number" min="0" max="4" step="1" value="' + esc(draft.ecog) + '"></label>' +
+        '<label class="fld"><span>年龄 (岁)</span><input name="ageYears" type="number" min="0" max="110" step="1" value="' + esc(draft.ageYears) + '"></label>' +
+        '<label class="fld"><span>实体瘤/无既往真菌</span><select name="solidTumorFlag"><option value="1"' + (draft.solidTumorFlag ? ' selected' : '') + '>是（实体瘤/无真菌史）</option><option value="0"' + (!draft.solidTumorFlag ? ' selected' : '') + '>否（血液瘤/既往真菌）</option></select></label>' +
+        '<label class="fld"><span>合并 COPD</span><select name="copdFlag"><option value="0"' + (!draft.copdFlag ? ' selected' : '') + '>无 COPD</option><option value="1"' + (draft.copdFlag ? ' selected' : '') + '>有 COPD</option></select></label>' +
+        '<label class="fld"><span>明显脱水需补液</span><select name="dehydrationFlag"><option value="0"' + (!draft.dehydrationFlag ? ' selected' : '') + '>无脱水</option><option value="1"' + (draft.dehydrationFlag ? ' selected' : '') + '>有脱水需补液</option></select></label>' +
+        '<label class="fld"><span>起病场所</span><select name="outpatientFlag"><option value="1"' + (draft.outpatientFlag ? ' selected' : '') + '>门诊/居家起病</option><option value="0"' + (!draft.outpatientFlag ? ' selected' : '') + '>住院期间起病</option></select></label>' +
+      '</div>' +
+      '<div class="toolbar"><button type="button" class="btn-primary" data-action="save-unified-score">保存并评分</button><small>同源数据一次写入 SQLite，同时刷新下方 3 套算术对照与看板 3D 指标卡</small></div>' +
+    '</form>'
+
+    var cardsHtml = '<div class="score-cards-grid">' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>MASCC 积分对照</strong><span class="tag ' + (sc.masccTotal >= 21 ? 'ok' : 'warn') + '">' + sc.masccTotal + ' 分</span></div>' +
+        '<div class="score-big-num">' + sc.masccTotal + ' <small>/ 26 分</small></div>' +
+        '<small>构成：' + esc(sc.masccDetail) + '</small>' +
+        '<small>仅作客观要素算术对照，临床处理归急诊/主诊医生</small>' +
+      '</div>' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>CISNE 积分对照</strong><span class="tag ' + (sc.cisneTotal >= 3 ? 'danger' : (sc.cisneTotal >= 1 ? 'warn' : 'ok')) + '">' + sc.cisneTotal + ' 分</span></div>' +
+        '<div class="score-big-num">' + sc.cisneTotal + ' <small>分</small></div>' +
+        '<small>构成：' + esc(sc.cisneDetail) + '</small>' +
+        '<small>客观体能、慢阻肺、极重度粒缺与高热要素算术汇总</small>' +
+      '</div>' +
+      '<div class="score-result-card">' +
+        '<div class="fc-head"><strong>ANC/体温阈值要素对照</strong><span class="tag ' + (sc.thresholdHits.length ? 'danger' : 'ok') + '">' + (sc.thresholdHits.length ? '命中 ' + sc.thresholdHits.length + ' 项' : '当前平稳') + '</span></div>' +
+        '<div class="score-big-num">' + sc.thresholdHits.length + ' <small>项阈值</small></div>' +
+        '<small>命中：' + esc(sc.thresholdHits.join('、') || '无急诊阈值命中') + '</small>' +
+        '<small>单次 ≥38.3°C 或持续 ≥38.0°C ≥1h 且 ANC &lt;0.5 需立即急诊</small>' +
+      '</div>' +
+    '</div>'
+
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>同源多评分统一工作台（MASCC + CISNE + ANC/体温阈值要素）</h2><p>急诊前后通过语音或手工快速录入同一组体温、血象与体征，点击「保存并评分」写入本机 SQLite 并同步更新 3 套算术对照与指标卡</p></div></div>' +
+      '<div class="score-unified-box">' + modeTabs + voiceHtml + formHtml + '</div>' +
+      cardsHtml +
+    '</section>'
+  }
+
   function renderCare(prof, sub) {
+    if (sub === 'scores_unified') return renderScoresUnified(prof)
     var eps = filterPublicRecords(prof.episodes)
     if (sub === 'microbiology') {
       return '<section class="card">' +
@@ -678,13 +962,54 @@
     }
 
     if (sub === 'hospitals') {
-      var hs = prof.hospitals || []
+      var allHosps = getEmergencyHospitals(prof)
+      var groups = pathwayGroups()
+      var filteredHosps = state.hospGroupFilter === 'all'
+        ? allHosps
+        : allHosps.filter(function (h) { return h.modalityGroup === state.hospGroupFilter })
+
+      var filterPills = '<div class="toolbar wrap">' +
+        '<button type="button" class="loop-step-pill' + (state.hospGroupFilter === 'all' ? ' active' : '') + '" data-action="filter-hosp-group" data-group="all">全部路径资源（' + allHosps.length + '）</button>' +
+        groups.map(function (g) {
+          var c = allHosps.filter(function (h) { return h.modalityGroup === g.key }).length
+          return '<button type="button" class="loop-step-pill' + (state.hospGroupFilter === g.key ? ' active' : '') + '" data-action="filter-hosp-group" data-group="' + esc(g.key) + '">' + esc(g.shortLabel) + '（' + c + '）</button>'
+        }).join('') +
+      '</div>'
+
+      var hospCards = filteredHosps.map(function (h, idx) {
+        var isTop = idx === 0
+        var gInfo = groupInfoOf(h.modalityGroup)
+        return '<div class="er-hosp-card' + (isTop ? ' top-choice' : '') + '" draggable="true" data-er-hosp-id="' + esc(h.id) + '">' +
+          (isTop ? '<span class="er-heart-badge">🏠❤️ 首选送医</span>' : '<span class="er-heart-badge" style="background:var(--accent-soft);border-color:var(--line-strong);color:var(--accent-deep);">顺位 #' + (idx + 1) + '</span>') +
+          '<div><span class="tag">' + esc(gInfo.shortLabel) + '</span></div>' +
+          '<strong>' + esc(h.name) + '</strong>' +
+          '<div class="er-hosp-meta">' +
+            '<div>科室：' + esc(h.dept || '—') + '</div>' +
+            '<div>医生/团队：' + esc(h.doctor || '值班团队') + '</div>' +
+            '<div>急诊电话：<b>' + esc(h.phone || '120') + '</b></div>' +
+            '<div>位置车程：' + esc(h.address || '—') + '</div>' +
+            '<div>绿色通道：' + esc(h.greenChannel || '—') + '</div>' +
+          '</div>' +
+          '<div class="er-cap-list">' +
+            (h.capabilityVerified ? '<span class="tag ok">✅ 已通过救治能力核查门禁</span>' : '<span class="tag danger">⚠️ 未完成救治能力核查</span>') +
+            (h.capabilities || []).map(function (cap) { return '<span class="tag">' + esc(cap) + '</span>' }).join('') +
+          '</div>' +
+          (h.note ? '<small>' + esc(h.note) + '</small>' : '') +
+          '<div class="er-hosp-actions">' +
+            (!isTop ? '<button type="button" class="btn-mini" data-action="set-top-er-hosp" data-id="' + esc(h.id) + '">❤️ 设为首选</button>' : '') +
+            '<button type="button" class="btn-mini" data-action="move-er-hosp" data-dir="up" data-id="' + esc(h.id) + '">↑</button>' +
+            '<button type="button" class="btn-mini" data-action="move-er-hosp" data-dir="down" data-id="' + esc(h.id) + '">↓</button>' +
+            '<button type="button" class="btn-mini" data-action="edit-er-hosp" data-id="' + esc(h.id) + '">编辑</button>' +
+            '<button type="button" class="btn-mini" data-action="del-er-hosp" data-id="' + esc(h.id) + '">删除</button>' +
+          '</div>' +
+        '</div>'
+      }).join('')
+
       return '<section class="card">' +
-        '<div class="card-head"><div><h2>急诊与血液/肿瘤随访医院</h2><p>记录 24 小时急诊绿色通道、血液科与肿瘤内科联络备忘</p></div>' +
-        '<button type="button" class="btn-primary" data-action="add-hospital">＋ 登记就诊医院</button></div>' +
-        '<ul class="list">' + (hs.map(function (h) {
-          return '<li><div><strong>' + esc(h.name) + '</strong><small>' + esc(h.dept || '') + (h.contact ? ' · ' + h.contact : '') + '</small></div></li>'
-        }).join('') || '<li class="muted">暂无医院记录</li>') + '</ul>' +
+        '<div class="card-head"><div><h2>应急医院和医生（TOP 1–3 路径关联资源 · 可拖拽调序 · CRUD 存 SQLite）</h2><p>按 24h 肿瘤急诊首诊组 / 原化疗主诊血液肿瘤科 / 粒缺重症 ICU 与静疗导管组分类管理；支持鼠标拖拽卡片调整送医顺位，排第 1 位自动亮起 🏠❤️ 首选送医</p></div>' +
+        '<button type="button" class="btn-primary" data-action="add-er-hosp">＋ 新增应急医院和医生</button></div>' +
+        filterPills +
+        '<div class="er-hosp-grid">' + (hospCards || '<p class="muted">当前分组暂无医院记录，请点击右上角「＋ 新增应急医院和医生」添加</p>') + '</div>' +
       '</section>'
     }
 
@@ -738,6 +1063,94 @@
     '</section>'
   }
 
+  function renderErHandoffModal(prof) {
+    if (!state.erModalOpen) return ''
+    var ep = (prof.episodes || [])[0] || {}
+    var sc = computeFnScores(defaultScoreInputs(prof))
+    var topHosp = getEmergencyHospitals(prof)[0]
+    var temp = getLatestVal(prof, 'TEMP_C')
+    var anc = getLatestVal(prof, 'ANC')
+    var pct = getLatestVal(prof, 'PCT')
+    var lac = getLatestVal(prof, 'LACTATE')
+
+    return '<div class="er-modal-mask" id="er-modal-mask">' +
+      '<div class="er-modal" role="dialog" aria-modal="true" aria-label="急诊医生 30 秒接手卡">' +
+        '<div class="er-modal-head">' +
+          '<h2>🚑 急诊医生 30 秒接手卡（粒缺伴发热 FN · 1h 抗菌窗）</h2>' +
+          '<button type="button" class="icon-btn" data-action="close-er-card" aria-label="关闭">✕</button>' +
+        '</div>' +
+        '<div class="er-modal-body">' +
+          '<div class="er-modal-box"><strong>1. 患者与肿瘤/化疗背景：</strong>' + esc(prof.name) + (prof.ageYears ? '（' + prof.ageYears + '岁）' : '') + ' · ' + esc(prof.primaryTumorText || prof.tag || '未登记') + '</div>' +
+          '<div class="er-modal-grid">' +
+            '<div class="er-modal-box"><strong>2. 1h 抗菌窗与禁肛温双红线：</strong><br>最近首剂耗时：<b>' + (ep.doorToAbxMin != null ? ep.doorToAbxMin + ' 分钟' : '目标 <60 分钟') + '</b><br>红线核对：' + esc(ep.rectalRedlineNote || '粒缺期严禁肛温、灌肠及直肠指检') + '</div>' +
+            '<div class="er-modal-box"><strong>3. 最新关键化验与体温：</strong><br>体温（非肛温）：<b>' + (temp != null ? fmtNum(temp, 1) + ' °C' : '—') + '</b> · ANC：<b>' + (anc != null ? fmtNum(anc, 2) + ' ×10⁹/L' : '—') + '</b><br>PCT：<b>' + (pct != null ? fmtNum(pct, 2) + ' ng/mL' : '—') + '</b> · 乳酸：<b>' + (lac != null ? fmtNum(lac, 1) + ' mmol/L' : '—') + '</b></div>' +
+            '<div class="er-modal-box"><strong>4. 同源评分算术对照：</strong><br>MASCC：<b>' + sc.masccTotal + ' / 26 分</b> · CISNE：<b>' + sc.cisneTotal + ' 分</b><br>阈值命中：' + esc(sc.thresholdHits.join('、') || '当前平稳') + '</div>' +
+            '<div class="er-modal-box"><strong>5. 🏠❤️ 首选接手医院与医生：</strong><br>' + (topHosp ? (esc(topHosp.name) + '（' + esc(topHosp.dept) + '）<br>团队：' + esc(topHosp.doctor) + ' · 电话：<b>' + esc(topHosp.phone) + '</b><br>通道：' + esc(topHosp.greenChannel)) : '未设置应急医院') + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="er-modal-foot">' +
+          '<button type="button" class="btn-ghost" data-action="go-sub" data-to="records" data-sub="hospitals">切换/管理应急医院</button>' +
+          '<button type="button" class="btn-primary" data-action="close-er-card">已了解，关闭</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  }
+
+  function openErHospitalDialog(prof, existing) {
+    var groups = pathwayGroups()
+    var curGroup = (existing && existing.modalityGroup) || (state.hospGroupFilter !== 'all' ? state.hospGroupFilter : 'fn_er')
+    var gOptions = groups.map(function (g) {
+      return '<option value="' + esc(g.key) + '"' + (g.key === curGroup ? ' selected' : '') + '>' + esc(g.label) + '</option>'
+    }).join('')
+    var gPrompt = groupInfoOf(curGroup).gatePrompt
+
+    openDialog(existing ? '编辑应急医院和医生' : '新增应急医院和医生（TOP 1-3 送医卡）',
+      '<label class="fld"><span>关联 FN 救治路径组 *</span><select name="modalityGroup" id="er-hosp-group-sel">' + gOptions + '</select></label>' +
+      '<label class="fld"><span>医院名称 *</span><input name="name" required value="' + esc(existing ? existing.name : '') + '" placeholder="如：市肿瘤医院 · 急诊抢救区"></label>' +
+      '<label class="fld"><span>接诊科室 *</span><input name="dept" required value="' + esc(existing ? existing.dept : '') + '" placeholder="如：肿瘤急诊绿色通道 / 血液内科"></label>' +
+      '<label class="fld"><span>主诊/值班医生团队</span><input name="doctor" value="' + esc(existing ? existing.doctor : '') + '" placeholder="如：急诊抢救当班团队 / 刘主任团队"></label>' +
+      '<label class="fld"><span>24小时急诊/科室电话 *</span><input name="phone" required value="' + esc(existing ? existing.phone : '') + '" placeholder="如：010-8800-1120"></label>' +
+      '<label class="fld"><span>位置与车程</span><input name="address" value="' + esc(existing ? existing.address : '') + '" placeholder="如：急诊楼1层（距家18分钟）"></label>' +
+      '<label class="fld"><span>绿色通道说明</span><input name="greenChannel" value="' + esc(existing ? existing.greenChannel : '') + '" placeholder="如：24h 备有头孢吡肟/美罗培南，支持 <60min 首剂"></label>' +
+      '<label class="fld"><span>备忘说明</span><input name="note" value="' + esc(existing ? existing.note : '') + '" placeholder="如：曾行化疗或输液港置入原团队"></label>' +
+      '<div class="er-cap-gate">' +
+        '<strong>🔒 防送错医院救治能力强制打勾门禁</strong>' +
+        '<label class="er-cap-check"><input type="checkbox" name="capabilityVerified" value="1"' + (existing && existing.capabilityVerified ? ' checked' : '') + '><span id="er-gate-prompt-text">' + esc(gPrompt) + '</span></label>' +
+      '</div>',
+      function (v) {
+        if (v.capabilityVerified !== '1') {
+          showToast('🔒 未通过防送错门禁：请先勾选确认该院具备对应救治能力！')
+          return false
+        }
+        var list = getEmergencyHospitals(prof).slice()
+        var rec = {
+          id: existing ? existing.id : ('hosp-' + Date.now().toString(36)),
+          rank: existing ? existing.rank : (list.length + 1),
+          modalityGroup: v.modalityGroup || 'fn_er',
+          name: v.name.trim(),
+          dept: v.dept.trim(),
+          doctor: (v.doctor || '').trim(),
+          phone: v.phone.trim(),
+          address: (v.address || '').trim(),
+          greenChannel: (v.greenChannel || '').trim(),
+          capabilities: existing && Array.isArray(existing.capabilities) ? existing.capabilities : [groupInfoOf(v.modalityGroup).shortLabel + ' 专项救治能力已核'],
+          capabilityVerified: true,
+          note: (v.note || '').trim()
+        }
+        if (existing) {
+          list = list.map(function (x) { return x.id === existing.id ? rec : x })
+        } else {
+          list.push(rec)
+        }
+        persistEmergencyHospitals(prof, list)
+      })
+    var sel = $('#er-hosp-group-sel')
+    if (sel) sel.onchange = function () {
+      var p = $('#er-gate-prompt-text')
+      if (p) p.textContent = groupInfoOf(sel.value).gatePrompt
+    }
+  }
+
   function openDialog(title, bodyHtml, onSubmit) {
     var dlg = $('#dialog'), t = $('#dialog-title'), b = $('#dialog-body'), form = $('#dialog-form')
     if (!dlg || !form) return
@@ -748,7 +1161,7 @@
       var fd = new FormData(form)
       var obj = {}
       fd.forEach(function (v, k) { obj[k] = v })
-      onSubmit(obj)
+      if (onSubmit(obj) === false) return
       dlg.close()
     }
     dlg.showModal()
@@ -781,6 +1194,121 @@
     if (act === 'go-page') {
       var to = el.getAttribute('data-to')
       if (to) { state.page = to; render() }
+      return
+    }
+    if (act === 'go-sub') {
+      var toPage = el.getAttribute('data-to'), subKey = el.getAttribute('data-sub')
+      if (toPage) state.page = toPage
+      if (subKey && toPage) state.sub[toPage] = subKey
+      state.erModalOpen = false
+      render()
+      return
+    }
+    if (act === 'open-er-card') { state.erModalOpen = true; render(); return }
+    if (act === 'close-er-card') { state.erModalOpen = false; render(); return }
+    if (act === 'select-modality') {
+      state.selectedModality = el.getAttribute('data-modality') || 'IV_EMPIRIC'
+      render()
+      return
+    }
+    if (act === 'jump-hosp-group') {
+      state.hospGroupFilter = el.getAttribute('data-group') || 'all'
+      state.page = 'records'
+      state.sub.records = 'hospitals'
+      render()
+      return
+    }
+    if (act === 'filter-hosp-group') {
+      state.hospGroupFilter = el.getAttribute('data-group') || 'all'
+      render()
+      return
+    }
+    if (act === 'add-er-hosp') { openErHospitalDialog(prof, null); return }
+    if (act === 'edit-er-hosp') {
+      var eid = el.getAttribute('data-id')
+      var foundH = getEmergencyHospitals(prof).filter(function (x) { return x.id === eid })[0] || null
+      if (foundH) openErHospitalDialog(prof, foundH)
+      return
+    }
+    if (act === 'del-er-hosp') {
+      var did = el.getAttribute('data-id')
+      persistEmergencyHospitals(prof, getEmergencyHospitals(prof).filter(function (x) { return x.id !== did }))
+      return
+    }
+    if (act === 'set-top-er-hosp') {
+      var tid = el.getAttribute('data-id')
+      var curList = getEmergencyHospitals(prof).slice()
+      var idxT = -1
+      for (var ti = 0; ti < curList.length; ti++) if (curList[ti].id === tid) idxT = ti
+      if (idxT > 0) {
+        var picked = curList.splice(idxT, 1)[0]
+        curList.unshift(picked)
+        persistEmergencyHospitals(prof, curList)
+      }
+      return
+    }
+    if (act === 'move-er-hosp') {
+      var mid = el.getAttribute('data-id'), dir = el.getAttribute('data-dir')
+      var mList = getEmergencyHospitals(prof).slice()
+      var mIdx = -1
+      for (var mi = 0; mi < mList.length; mi++) if (mList[mi].id === mid) mIdx = mi
+      if (mIdx >= 0) {
+        var targetIdx = dir === 'up' ? mIdx - 1 : mIdx + 1
+        if (targetIdx >= 0 && targetIdx < mList.length) {
+          var tmp = mList[mIdx]
+          mList[mIdx] = mList[targetIdx]
+          mList[targetIdx] = tmp
+          persistEmergencyHospitals(prof, mList)
+        }
+      }
+      return
+    }
+    if (act === 'set-score-mode') {
+      state.scoreMode = el.getAttribute('data-mode') || 'manual'
+      render()
+      return
+    }
+    if (act === 'parse-voice-score') {
+      var vtxt = ($('#unified-voice-input') && $('#unified-voice-input').value) || ''
+      if (!vtxt.trim()) { showToast('请先输入或粘贴语音识别文本'); return }
+      state.scoreDraft = parseVoiceToScoreInputs(vtxt, state.scoreDraft || defaultScoreInputs(prof))
+      render()
+      showToast('已识别语音指标并填入下方表单，请点击「保存并评分」入库')
+      return
+    }
+    if (act === 'save-unified-score') {
+      var formEl = $('#unified-score-form')
+      if (!formEl) return
+      var fd = new FormData(formEl)
+      var inp = {
+        date: fd.get('date') || today,
+        bodyTempC: Number(fd.get('bodyTempC')),
+        anc: Number(fd.get('anc')),
+        wbc: Number(fd.get('wbc')),
+        pct: Number(fd.get('pct')),
+        sbpMmhg: Number(fd.get('sbpMmhg')),
+        ecog: Number(fd.get('ecog')),
+        ageYears: Number(fd.get('ageYears')),
+        solidTumorFlag: fd.get('solidTumorFlag') === '1',
+        copdFlag: fd.get('copdFlag') === '1',
+        dehydrationFlag: fd.get('dehydrationFlag') === '1',
+        outpatientFlag: fd.get('outpatientFlag') === '1',
+        sourceMode: state.scoreMode
+      }
+      prof.scoreInputs = inp
+      state.scoreDraft = inp
+      var labsToSave = [
+        { metricKey: 'TEMP_C', value: inp.bodyTempC, unit: '°C' },
+        { metricKey: 'ANC', value: inp.anc, unit: '×10⁹/L' },
+        { metricKey: 'WBC', value: inp.wbc, unit: '×10⁹/L' },
+        { metricKey: 'PCT', value: inp.pct, unit: 'ng/mL' }
+      ]
+      labsToSave.forEach(function (item) {
+        if (!isFinite(item.value)) return
+        prof.labs = (prof.labs || []).concat([{ metricKey: item.metricKey, date: inp.date, value: item.value, unit: item.unit, carePhase: '急诊/快速评分录入', method: inp.sourceMode === 'voice' ? '语音/一句话录入' : '手工快速录入', org: '患者自录' }])
+      })
+      persistRecord('unified_score', { inputs: inp, labsToSave: labsToSave }, function () {})
+      showToast('已保存并评分：MASCC / CISNE / ANC阈值已同步更新')
       return
     }
     if (act === 'draft-visit') { postDraftToAgent(buildVisitDraft(prof)); return }
@@ -1005,6 +1533,7 @@
       else if (state.page === 'trials') main.innerHTML = renderTrials(prof, curSub)
       else if (state.page === 'records') main.innerHTML = renderRecords(prof, curSub)
       else if (state.page === 'visits') main.innerHTML = renderVisits(prof, curSub)
+      if (state.erModalOpen) main.innerHTML += renderErHandoffModal(prof)
     }
   }
 
@@ -1046,6 +1575,7 @@
         var prof = currentProfile()
         state.sel = (prof.dashKeys && prof.dashKeys.length) ? prof.dashKeys.slice() : ['TEMP_C', 'ANC', 'PCT', 'BONE_PAIN_NRS']
         state.pinnedPoint = null
+        state.scoreDraft = null
         render()
       } else if (t.id === 'chart-range') {
         state.range = t.value; render()
@@ -1064,6 +1594,54 @@
 
     document.addEventListener('input', function (ev) {
       if (ev.target.id === 'trial-kw') { state.trialPrefs.keyword = ev.target.value; render() }
+      if (ev.target.closest('#unified-score-form')) {
+        var formEl = $('#unified-score-form')
+        if (!formEl) return
+        var fd = new FormData(formEl)
+        var cur = Object.assign({}, state.scoreDraft || defaultScoreInputs(currentProfile()))
+        cur.date = fd.get('date') || cur.date
+        cur.bodyTempC = Number(fd.get('bodyTempC'))
+        cur.anc = Number(fd.get('anc'))
+        cur.wbc = Number(fd.get('wbc'))
+        cur.pct = Number(fd.get('pct'))
+        cur.sbpMmhg = Number(fd.get('sbpMmhg'))
+        cur.ecog = Number(fd.get('ecog'))
+        cur.ageYears = Number(fd.get('ageYears'))
+        cur.solidTumorFlag = fd.get('solidTumorFlag') === '1'
+        cur.copdFlag = fd.get('copdFlag') === '1'
+        cur.dehydrationFlag = fd.get('dehydrationFlag') === '1'
+        cur.outpatientFlag = fd.get('outpatientFlag') === '1'
+        state.scoreDraft = cur
+      }
+    })
+
+    document.addEventListener('dragstart', function (ev) {
+      var card = ev.target.closest('[data-er-hosp-id]')
+      if (card) state.dragErHospId = card.getAttribute('data-er-hosp-id')
+    })
+    document.addEventListener('dragover', function (ev) {
+      if (ev.target.closest('[data-er-hosp-id]') && state.dragErHospId) ev.preventDefault()
+    })
+    document.addEventListener('drop', function (ev) {
+      var card = ev.target.closest('[data-er-hosp-id]')
+      if (!card || !state.dragErHospId) return
+      ev.preventDefault()
+      var targetId = card.getAttribute('data-er-hosp-id')
+      var dragId = state.dragErHospId
+      state.dragErHospId = null
+      if (dragId === targetId) return
+      var prof = currentProfile()
+      var list = getEmergencyHospitals(prof).slice()
+      var fromIdx = -1, toIdx = -1
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === dragId) fromIdx = i
+        if (list[i].id === targetId) toIdx = i
+      }
+      if (fromIdx >= 0 && toIdx >= 0) {
+        var moved = list.splice(fromIdx, 1)[0]
+        list.splice(toIdx, 0, moved)
+        persistEmergencyHospitals(prof, list)
+      }
     })
 
     if ($('#btn-theme')) $('#btn-theme').onclick = function () {

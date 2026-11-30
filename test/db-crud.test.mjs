@@ -25,6 +25,30 @@ test('SQLite 演示种子播种 + 4 组 12 指标 + 新建/写入/删除闭环',
     const trRes = addRecord(db, { kind: 'treatment', profileKey: created.profileKey, payload: { courseKind: 'abx_empiric', title: '头孢吡肟 2g q8h IV', startDate: '2026-11-27' } })
     assert.equal(trRes.ok, true)
 
+    const erHospRes = addRecord(db, {
+      kind: 'emergency_hospitals',
+      profileKey: created.profileKey,
+      payload: { list: [{ id: 'hosp-1', rank: 1, modalityGroup: 'fn_er', name: '市肿瘤医院急诊科', dept: '发热门诊/急诊抢救区', phone: '010-1234', capabilityVerified: true }] },
+    })
+    assert.equal(erHospRes.ok, true)
+
+    const scoreRes = addRecord(db, {
+      kind: 'unified_score',
+      profileKey: created.profileKey,
+      payload: {
+        inputs: { date: '2026-11-30', bodyTempC: 38.6, anc: 0.22, wbc: 0.7, pct: 1.4, sbpMmhg: 112, ecog: 1, ageYears: 52, solidTumorFlag: true, copdFlag: false, dehydrationFlag: false, outpatientFlag: true },
+        labsToSave: [{ metricKey: 'TEMP_C', value: 38.6, unit: '°C' }, { metricKey: 'ANC', value: 0.22, unit: '×10⁹/L' }, { metricKey: 'PCT', value: 1.4, unit: 'ng/mL' }],
+      },
+    })
+    assert.equal(scoreRes.ok, true)
+
+    const afterBoot = readBootstrap(db)
+    const createdProf = afterBoot.profiles.find((p) => p.id === created.profileKey)
+    assert.equal(createdProf.emergencyHospitals.length, 1)
+    assert.equal(createdProf.emergencyHospitals[0].modalityGroup, 'fn_er')
+    assert.equal(createdProf.scoreInputs.anc, 0.22)
+    assert.ok(createdProf.labs.some((l) => l.metricKey === 'PCT' && l.value === 1.4))
+
     const del = deleteSubject(db, created.profileKey)
     assert.equal(del.ok, true)
     assert.equal(listSubjects(db).length, 2)

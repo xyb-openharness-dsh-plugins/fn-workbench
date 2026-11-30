@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>小粒护宝 FnPal · 发热性中性粒细胞减少工作台（交互原型 v0.1）</title>
+  <title>小粒护宝 FnPal · 发热性中性粒细胞减少工作台（交互原型 v0.2）</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="page-view.css">
   <link rel="stylesheet" href="primer.css">
@@ -11,7 +11,7 @@
 </head>
 <body>
   <div class="prototype-bar">
-    <span>交互原型 v0.1 · 全部为模拟资料 · 虚构合成示例（0 患者访谈 · 0 临床审核）</span>
+    <span>交互原型 v0.2 · 全部为模拟资料 · 虚构合成示例（0 患者访谈 · 0 临床审核）</span>
     <span>仅本页演示 · 未接入 DSH/AI</span>
   </div>
 
@@ -42,7 +42,7 @@
           <p>小粒护宝仅做体温阈值（单次 ≥38.3°C 或持续 ≥38.0°C ≥1h）、ANC、首剂广谱抗菌药 1h 黄金窗与禁肛温/灌肠/直肠指检红线、MASCC/CISNE 客观要素及 G-CSF 预防历程整理，不作诊断、不判风险分层、不推荐处方用药。</p>
         </div>
         <div class="ver-row">
-          <b id="app-version">v0.1.0</b><em id="app-build">2026-11-27</em>
+          <b id="app-version">v0.2.0</b><em id="app-build">2026-11-30</em>
         </div>
       </div>
     </aside>
@@ -57,7 +57,8 @@
           </div>
         </div>
         <div class="top-actions">
-          <span class="ver-chip" id="ver-chip">v0.1.0</span>
+          <button type="button" class="pill-btn danger" id="btn-er-card" data-action="open-er-card">🚑 急诊医生接手卡</button>
+          <span class="ver-chip" id="ver-chip">v0.2.0</span>
           <button type="button" class="pill-btn" id="btn-primer" data-primer-open title="发热性中性粒细胞减少科普概要">? 疾病概要</button>
           <button type="button" class="pill-btn" id="btn-theme">切换主题</button>
           <button type="button" class="pill-btn" id="btn-font">大字模式</button>
